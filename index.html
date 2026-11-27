@@ -1,0 +1,482 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Зомби: Выживание</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101510;color:white;font-family:Arial,sans-serif;overflow:hidden;touch-action:none}
+canvas{display:block;width:100vw;height:100dvh;background:#18221b}
+#hud{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;gap:8px;pointer-events:none;flex-wrap:wrap}
+.panel{background:#101010d9;padding:9px 12px;border:1px solid #66715e;border-radius:9px;font-size:13px}
+#health{color:#ff6868}#ammo{color:#ffe36b}
+button{border:1px solid #8a997e;background:#273728;color:white;border-radius:9px;padding:10px;font-weight:bold}
+button:active{background:#526b43}
+#controls{position:absolute;bottom:15px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+.pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px 48px;gap:4px;pointer-events:auto}
+.pad button{padding:0;font-size:19px;background:#26352bcc}
+#fireControls{display:flex;gap:8px;align-items:end;pointer-events:auto}
+#fire{width:78px;height:78px;border-radius:50%;background:#842d25;font-size:16px}
+#reload{height:50px;background:#444}
+#shopBtn{position:absolute;top:76px;right:10px;pointer-events:auto}
+#shop{position:absolute;display:none;top:50%;left:50%;transform:translate(-50%,-50%);width:min(94vw,480px);max-height:80dvh;overflow:auto;background:#111d15;border:2px solid #82966f;border-radius:14px;padding:15px;z-index:5}
+#shop h2{margin:0 0 8px}
+.weapon{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #53604d;padding:8px 0;font-size:13px}
+.weapon button{white-space:nowrap}
+#message{position:absolute;top:45%;left:0;right:0;text-align:center;font-size:28px;font-weight:bold;text-shadow:2px 2px 4px black;pointer-events:none}
+#help{position:absolute;bottom:125px;right:12px;font-size:11px;color:#ddd;text-align:right;text-shadow:1px 1px 2px black}
+@media(min-width:800px){#controls{max-width:850px;left:50%;transform:translateX(-50%)}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+ <div class="panel">
+  <div id="health">❤ Здоровье: 100</div>
+  <div id="ammo">🔫 Патроны: 12 / ∞</div>
+ </div>
+ <div class="panel">
+  <div id="wave">Волна: 1</div>
+  <div id="kills">Убито: 0</div>
+  <div id="money">Монеты: 0</div>
+ </div>
+</div>
+
+<button id="shopBtn">🛒 Магазин</button>
+
+<div id="controls">
+ <div class="pad">
+  <span></span><button data-key="up">▲</button><span></span>
+  <button data-key="left">◀</button><button data-key="down">▼</button><button data-key="right">▶</button>
+  <span></span><span></span><span></span>
+ </div>
+ <div id="fireControls">
+  <button id="reload">↻<br>Зарядить</button>
+  <button id="fire">ОГОНЬ</button>
+ </div>
+</div>
+<div id="help">WASD / стрелки — движение<br>Пробел — огонь · R — перезарядка</div>
+<div id="message"></div>
+
+<div id="shop">
+ <h2>🛒 Магазин оружия</h2>
+ <p id="shopInfo"></p>
+ <div id="weaponList"></div>
+ <hr>
+ <button id="damageUpgrade">Улучшить урон</button>
+ <button id="speedUpgrade">Улучшить скорость</button>
+ <button id="heal">Восстановить здоровье</button>
+ <button id="closeShop">Закрыть</button>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+let W,H;
+function resize(){
+ W=canvas.width=innerWidth*devicePixelRatio;
+ H=canvas.height=innerHeight*devicePixelRatio;
+ ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+ W=innerWidth;H=innerHeight;
+}
+addEventListener("resize",resize);resize();
+
+const zombieNames=[
+"Обычный","Бегун","Толстяк","Боец","Ползун","Кровавый","Болотный","Шахтёр","Охотник","Громила",
+"Мутант","Плевун","Прыгун","Танк","Ночной","Гнилой","Пожарный","Полицейский","Военный","Доктор",
+"Клоун","Шрам","Безголовый","Панцирный","Ядовитый","Ледяной","Огненный","Скелет","Вурдалак","Палач",
+"Солдат","Берсерк","Токсичный","Теневой","Киборг","Пещерный","Раздутый","Кровопийца","Скоростной","Мясник",
+"Паразит","Радиоактивный","Бронированный","Демон","Гигант","Король мертвецов","Ужас","Разрушитель","Древний","Апокалипсис"
+];
+
+const weapons=[
+{name:"Пистолет",damage:20,rate:350,mag:12,price:0,speed:9,color:"#f3d16b"},
+{name:"Револьвер",damage:35,rate:500,mag:6,price:100,speed:11,color:"#ddd"},
+{name:"Пистолет-пулемёт",damage:14,rate:100,mag:30,price:180,speed:10,color:"#a8c1b0"},
+{name:"Дробовик",damage:15,rate:650,mag:8,price:250,pellets:6,speed:8,color:"#dbad70"},
+{name:"Обрез",damage:20,rate:500,mag:4,price:300,pellets:9,speed:8,color:"#d2a477"},
+{name:"АК-47",damage:27,rate:130,mag:30,price:400,speed:12,color:"#d6c18c"},
+{name:"M4A1",damage:24,rate:100,mag:30,price:500,speed:13,color:"#c4d2bf"},
+{name:"Снайперская винтовка",damage:110,rate:900,mag:5,price:650,speed:18,color:"#b9c3ce"},
+{name:"Пулемёт",damage:20,rate:75,mag:80,price:800,speed:11,color:"#aaa"},
+{name:"Арбалет",damage:90,rate:750,mag:1,price:900,speed:15,color:"#a7c18d"},
+{name:"Огнемёт",damage:12,rate:60,mag:60,price:1100,speed:7,color:"#ff8b32"},
+{name:"Гранатомёт",damage:150,rate:1000,mag:4,price:1300,speed:6,color:"#b8a87b"},
+{name:"Миниган",damage:17,rate:45,mag:120,price:1600,speed:12,color:"#d4d4d4"},
+{name:"Тактический дробовик",damage:22,rate:350,mag:10,price:1800,pellets:7,speed:9,color:"#b6a58d"},
+{name:"Плазменная винтовка",damage:65,rate:180,mag:35,price:2200,speed:15,color:"#58e9ff"},
+{name:"Рельсотрон",damage:200,rate:1200,mag:3,price:2800,speed:20,color:"#d9aaff"},
+{name:"Лазер",damage:40,rate:80,mag:70,price:3200,speed:17,color:"#ff4bda"},
+{name:"Тяжёлый пулемёт",damage:45,rate:110,mag:50,price:4000,speed:14,color:"#e3c36c"},
+{name:"Адская пушка",damage:100,rate:250,mag:20,price:5000,speed:13,color:"#ff6437"},
+{name:"Апокалипсис",damage:250,rate:160,mag:50,price:7500,speed:22,color:"#ffffff"}
+];
+
+const player={
+ x:0,y:0,r:17,hp:100,maxHp:100,
+ speed:3.2,damageBonus:0,weapon:0,ammo:12,
+ lastShot:0,reloading:false,reloadEnd:0
+};
+
+let zombies=[],bullets=[],particles=[];
+let wave=1,kills=0,money=0;
+let gameOver=false,paused=false;
+let keys={},touch={up:false,down:false,left:false,right:false,fire:false};
+let lastTime=0,spawnLeft=0;
+let camera={x:0,y:0};
+const world={w:2600,h:2600};
+
+function currentWeapon(){return weapons[player.weapon]}
+function rand(a,b){return Math.random()*(b-a)+a}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+
+function spawnZombie(){
+ const type=Math.floor(Math.random()*Math.min(50,Math.max(5,wave+4)));
+ const angle=rand(0,Math.PI*2);
+ const d=rand(430,650);
+ const z={
+  x:clamp(player.x+Math.cos(angle)*d,30,world.w-30),
+  y:clamp(player.y+Math.sin(angle)*d,30,world.h-30),
+  type,
+  size:rand(0.85,1.15)*(type>=44?1.5:1),
+  hp:(30+wave*10+type*5)*(type>=44?3:1),
+  max:0,speed:rand(0.55,1.05)+type*.012,
+  damage:5+Math.floor(wave*.65)+type*.12,
+  attack:0
+ };
+ z.max=z.hp;
+ if(type===1||type===12||type===38)z.speed*=1.7;
+ if(type===2||type===13||type===44)z.speed*=.55;
+ if(type>=44)z.speed*=.8;
+ zombies.push(z);
+}
+
+function startWave(){
+ const count=7+wave*3;
+ spawnLeft=count;
+ document.getElementById("message").textContent="ВОЛНА "+wave;
+ setTimeout(()=>document.getElementById("message").textContent="",1300);
+}
+startWave();
+
+function shoot(){
+ if(gameOver||paused||player.reloading)return;
+ const w=currentWeapon();
+ const now=performance.now();
+ if(now-player.lastShot<w.rate)return;
+ if(player.ammo<=0){reload();return}
+ player.lastShot=now;player.ammo--;
+ const target=zombies.reduce((best,z)=>{
+  const d=distance(player,z);
+  return d<best.d?{z,d}:best;
+ },{z:null,d:Infinity}).z;
+ let angle=target?Math.atan2(target.y-player.y,target.x-player.x):0;
+ if(!target)angle=0;
+ const count=w.pellets||1;
+ for(let i=0;i<count;i++){
+  const a=angle+rand(-.13,.13);
+  bullets.push({
+   x:player.x+Math.cos(a)*22,y:player.y+Math.sin(a)*22,
+   vx:Math.cos(a)*w.speed,vy:Math.sin(a)*w.speed,
+   damage:w.damage+player.damageBonus,
+   color:w.color,life:75,explosive:player.weapon===11
+  });
+ }
+}
+
+function reload(){
+ if(player.reloading||player.ammo===currentWeapon().mag)return;
+ player.reloading=true;
+ player.reloadEnd=performance.now()+1100;
+}
+function finishReload(){
+ player.ammo=currentWeapon().mag;
+ player.reloading=false;
+}
+
+function damageZombie(z,damage){
+ z.hp-=damage;
+ for(let i=0;i<3;i++){
+  particles.push({x:z.x,y:z.y,vx:rand(-2,2),vy:rand(-2,2),life:20,color:"#9d2727"});
+ }
+ if(z.hp<=0){
+  kills++;
+  money+=z.type>=44?100:10+Math.floor(wave/2);
+ }
+}
+
+function update(dt){
+ if(gameOver||paused)return;
+ const factor=Math.min(dt/16.67,2);
+ let dx=0,dy=0;
+ if(keys.ArrowUp||keys.KeyW||touch.up)dy--;
+ if(keys.ArrowDown||keys.KeyS||touch.down)dy++;
+ if(keys.ArrowLeft||keys.KeyA||touch.left)dx--;
+ if(keys.ArrowRight||keys.KeyD||touch.right)dx++;
+ const len=Math.hypot(dx,dy)||1;
+ player.x=clamp(player.x+dx/len*player.speed*factor,20,world.w-20);
+ player.y=clamp(player.y+dy/len*player.speed*factor,20,world.h-20);
+
+ if(touch.fire||keys.Space)shoot();
+ if(player.reloading&&performance.now()>=player.reloadEnd)finishReload();
+
+ for(const b of bullets){
+  b.x+=b.vx*factor;b.y+=b.vy*factor;b.life-=factor;
+  for(const z of zombies){
+   if(z.hp>0&&Math.hypot(b.x-z.x,b.y-z.y)<z.size*18+5){
+    damageZombie(z,b.damage);
+    b.life=0;
+    if(b.explosive){
+     for(const other of zombies){
+      if(distance(other,z)<100)damageZombie(other,b.damage*.7);
+     }
+    }
+    break;
+   }
+  }
+ }
+ bullets=bullets.filter(b=>b.life>0);
+ zombies=zombies.filter(z=>z.hp>0);
+
+ for(const z of zombies){
+  const d=distance(z,player)||1;
+  if(d>23){
+   z.x+=(player.x-z.x)/d*z.speed*factor;
+   z.y+=(player.y-z.y)/d*z.speed*factor;
+  }else if(performance.now()-z.attack>650){
+   z.attack=performance.now();
+   player.hp-=z.damage;
+   if(player.hp<=0){player.hp=0;gameOver=true;document.getElementById("message").textContent="ТЫ ПОГИБ · Нажми R для перезапуска";}
+  }
+ }
+ for(const p of particles){
+  p.x+=p.vx*factor;p.y+=p.vy*factor;p.life-=factor;
+ }
+ particles=particles.filter(p=>p.life>0);
+
+ if(spawnLeft>0&&zombies.length<Math.min(30,8+wave*2)){
+  if(Math.random()<.025*factor){spawnZombie();spawnLeft--;}
+ }
+ if(spawnLeft===0&&zombies.length===0){
+  wave++;money+=50+wave*5;startWave();
+ }
+}
+
+function drawBackground(){
+ ctx.fillStyle="#253629";ctx.fillRect(0,0,W,H);
+ const tile=100;
+ for(let x=-camera.x%tile;x<W;x+=tile){
+  for(let y=-camera.y%tile;y<H;y+=tile){
+   ctx.fillStyle=((Math.floor((x+camera.x)/tile)+Math.floor((y+camera.y)/tile))%2)?"#293b2c":"#2d402f";
+   ctx.fillRect(x,y,tile,tile);
+   ctx.strokeStyle="#40513c";ctx.strokeRect(x,y,tile,tile);
+  }
+ }
+ // Камни и кусты
+ for(let i=0;i<55;i++){
+  const x=((i*193)%world.w)-camera.x;
+  const y=((i*317)%world.h)-camera.y;
+  if(x>-40&&x<W+40&&y>-40&&y<H+40){
+   ctx.fillStyle=i%2?"#43503d":"#4b4939";
+   ctx.beginPath();ctx.ellipse(x,y,rand(8,16),rand(6,12),0,0,Math.PI*2);ctx.fill();
+  }
+ }
+}
+
+function drawZombie(z){
+ const x=z.x-camera.x,y=z.y-camera.y,s=z.size;
+ const angle=Math.atan2(player.y-z.y,player.x-z.x);
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle+Math.PI/2);
+ const skin=["#647c55","#87916c","#777c64","#596c50","#a0a080","#75584d"][z.type%6];
+ const coat=["#514b3d","#37483c","#665044","#4a5155","#594b59"][z.type%5];
+ // Тень
+ ctx.fillStyle="#10150e99";
+ ctx.beginPath();ctx.ellipse(2,9,16*s,10*s,0,0,Math.PI*2);ctx.fill();
+ // Ноги
+ ctx.fillStyle="#35352d";
+ ctx.fillRect(-10*s,5*s,8*s,17*s);
+ ctx.fillRect(3*s,5*s,8*s,17*s);
+ // Обувь
+ ctx.fillStyle="#211e1b";
+ ctx.fillRect(-11*s,19*s,10*s,5*s);
+ ctx.fillRect(3*s,19*s,10*s,5*s);
+ // Тело
+ ctx.fillStyle=coat;
+ ctx.beginPath();
+ ctx.roundRect(-12*s,-10*s,24*s,23*s,5*s);ctx.fill();
+ // Шея
+ ctx.fillStyle=skin;ctx.fillRect(-4*s,-16*s,8*s,9*s);
+ // Руки
+ ctx.strokeStyle=skin;ctx.lineWidth=7*s;ctx.lineCap="round";
+ ctx.beginPath();
+ ctx.moveTo(-10*s,-7*s);ctx.lineTo(-19*s,1*s);
+ ctx.moveTo(10*s,-7*s);ctx.lineTo(19*s,1*s);
+ ctx.stroke();
+ // Кисти
+ ctx.fillStyle=skin;
+ ctx.beginPath();ctx.arc(-19*s,2*s,4*s,0,Math.PI*2);ctx.fill();
+ ctx.beginPath();ctx.arc(19*s,2*s,4*s,0,Math.PI*2);ctx.fill();
+ // Голова
+ ctx.fillStyle=skin;
+ ctx.beginPath();ctx.ellipse(0,-21*s,10*s,11*s,0,0,Math.PI*2);ctx.fill();
+ // Волосы
+ ctx.fillStyle="#292b25";
+ ctx.beginPath();ctx.arc(0,-26*s,9*s,Math.PI,Math.PI*2);ctx.fill();
+ // Глаза
+ ctx.fillStyle="#d8c9a0";
+ ctx.fillRect(-5*s,-23*s,3*s,3*s);
+ ctx.fillRect(3*s,-23*s,3*s,3*s);
+ ctx.fillStyle="#a51d19";
+ ctx.fillRect(-4*s,-22*s,2*s,2*s);
+ ctx.fillRect(4*s,-22*s,2*s,2*s);
+ // Рот
+ ctx.fillStyle="#271716";
+ ctx.fillRect(-4*s,-16*s,8*s,3*s);
+ // Кровь и раны
+ ctx.fillStyle="#8e1717";
+ ctx.beginPath();ctx.ellipse(6*s,-10*s,3*s,5*s,.5,0,Math.PI*2);ctx.fill();
+ ctx.fillRect(-8*s,0,4*s,5*s);
+ if(z.type>=44){
+  ctx.strokeStyle="#e8b64c";ctx.lineWidth=3*s;
+  ctx.beginPath();ctx.moveTo(-12*s,-8*s);ctx.lineTo(-18*s,-18*s);ctx.moveTo(12*s,-8*s);ctx.lineTo(18*s,-18*s);ctx.stroke();
+ }
+ ctx.restore();
+ // Полоска здоровья
+ ctx.fillStyle="#201b19";ctx.fillRect(x-17*s,y-37*s,34*s,5);
+ ctx.fillStyle="#c83b36";ctx.fillRect(x-17*s,y-37*s,34*s*clamp(z.hp/z.max,0,1),5);
+}
+
+function drawPlayer(){
+ const x=player.x-camera.x,y=player.y-camera.y;
+ ctx.save();ctx.translate(x,y);
+ ctx.fillStyle="#111";ctx.beginPath();ctx.ellipse(0,8,17,10,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#355b91";ctx.beginPath();ctx.roundRect(-11,-10,22,26,6);ctx.fill();
+ ctx.fillStyle="#e2b995";ctx.beginPath();ctx.arc(0,-15,10,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle="#252525";ctx.fillRect(-9,-23,18,5);
+ ctx.fillStyle="#d0d0d0";ctx.fillRect(7,-5,18,6);
+ ctx.restore();
+}
+
+function draw(){
+ camera.x=clamp(player.x-W/2,0,world.w-W);
+ camera.y=clamp(player.y-H/2,0,world.h-H);
+ drawBackground();
+
+ for(const b of bullets){
+  ctx.fillStyle=b.color;
+  ctx.beginPath();ctx.arc(b.x-camera.x,b.y-camera.y,4,0,Math.PI*2);ctx.fill();
+ }
+ zombies.forEach(drawZombie);
+ drawPlayer();
+ for(const p of particles){
+  ctx.globalAlpha=clamp(p.life/20,0,1);
+  ctx.fillStyle=p.color;ctx.fillRect(p.x-camera.x,p.y-camera.y,4,4);
+ }
+ ctx.globalAlpha=1;
+
+ document.getElementById("health").textContent="❤ Здоровье: "+Math.ceil(player.hp);
+ document.getElementById("ammo").textContent="🔫 "+currentWeapon().name+": "+player.ammo+" / ∞"+(player.reloading?" · Перезарядка":"");
+ document.getElementById("wave").textContent="Волна: "+wave;
+ document.getElementById("kills").textContent="Убито: "+kills;
+ document.getElementById("money").textContent="Монеты: "+money;
+}
+
+function loop(t){
+ const dt=Math.min(t-lastTime||16,40);lastTime=t;
+ update(dt);draw();
+ requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// Управление клавиатурой
+addEventListener("keydown",e=>{
+ keys[e.code]=true;
+ if(e.code==="KeyR")reload();
+ if(e.code==="KeyE")toggleShop();
+ if(e.code==="Escape")toggleShop(false);
+ if(gameOver&&e.code==="KeyR")restart();
+});
+addEventListener("keyup",e=>keys[e.code]=false);
+
+// Кнопки мобильного управления
+document.querySelectorAll("[data-key]").forEach(btn=>{
+ const k=btn.dataset.key;
+ btn.addEventListener("pointerdown",e=>{e.preventDefault();touch[k]=true;});
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>btn.addEventListener(ev,()=>touch[k]=false));
+});
+const fire=document.getElementById("fire");
+fire.addEventListener("pointerdown",e=>{e.preventDefault();touch.fire=true;shoot();});
+["pointerup","pointerleave","pointercancel"].forEach(ev=>fire.addEventListener(ev,()=>touch.fire=false));
+document.getElementById("reload").onclick=reload;
+
+// Магазин
+function renderShop(){
+ const list=document.getElementById("weaponList");
+ list.innerHTML="";
+ document.getElementById("shopInfo").textContent="Твои монеты: "+money;
+ weapons.forEach((w,i)=>{
+  const row=document.createElement("div");
+  row.className="weapon";
+  const owned=i<=player.weapon;
+  row.innerHTML=`<div><b>${i+1}. ${w.name}</b><br>Урон: ${w.damage} · Магазин: ${w.mag}<br>${owned?"Уже доступно":"Цена: "+w.price+" монет"}</div>`;
+  const btn=document.createElement("button");
+  btn.textContent=owned?(i===player.weapon?"Выбрано":"Выбрать"):"Купить";
+  btn.disabled=owned&&i===player.weapon;
+  btn.onclick=()=>{
+   if(owned){player.weapon=i;}
+   else if(money>=w.price){
+    money-=w.price;player.weapon=i;
+   }else{
+    document.getElementById("shopInfo").textContent="Недостаточно монет!";
+   }
+   player.ammo=currentWeapon().mag;
+   renderShop();
+  };
+  row.appendChild(btn);list.appendChild(row);
+ });
+}
+function toggleShop(force){
+ const shop=document.getElementById("shop");
+ const open=force===undefined?shop.style.display!=="block":force;
+ shop.style.display=open?"block":"none";
+ paused=open;
+ if(open)renderShop();
+}
+document.getElementById("shopBtn").onclick=()=>toggleShop();
+document.getElementById("closeShop").onclick=()=>toggleShop(false);
+
+document.getElementById("damageUpgrade").onclick=()=>{
+ if(money>=150){
+  money-=150;player.damageBonus+=8;renderShop();
+ }else alert("Нужно 150 монет");
+};
+document.getElementById("speedUpgrade").onclick=()=>{
+ if(money>=150){
+  money-=150;player.speed+=.35;renderShop();
+ }else alert("Нужно 150 монет");
+};
+document.getElementById("heal").onclick=()=>{
+ if(money>=100&&player.hp<player.maxHp){
+  money-=100;player.hp=player.maxHp;renderShop();
+ }else alert("Нужно 100 монет или здоровье уже полное");
+};
+
+function restart(){
+ player.x=world.w/2;player.y=world.h/2;
+ player.hp=100;player.maxHp=100;
+ player.speed=3.2;player.damageBonus=0;
+ player.weapon=0;player.ammo=weapons[0].mag;
+ player.reloading=false;
+ zombies=[];bullets=[];particles=[];
+ wave=1;kills=0;money=0;gameOver=false;
+ spawnLeft=0;startWave();
+ document.getElementById("message").textContent="";
+}
+player.x=world.w/2;player.y=world.h/2;
+</script>
+</body>
+</html>
